@@ -1,0 +1,10 @@
+{
+  "name": "topbarz-site",
+  "private": true,
+  "description": "Top Barz main site (topbarz.com and topbarz.xyz), Cloudflare Pages project topbarz-site. Built bundle only: the original React source was not kept.",
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "deploy": "npm run check && wrangler pages deploy public --project-name topbarz-site --branch main --commit-dirty=true"
+  },
+  "devDependencies": { "wrangler": "^4.0.0" }
+}
