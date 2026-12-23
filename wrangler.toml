@@ -2,7 +2,13 @@ name = "topbarz-site"
 pages_build_output_dir = "public"
 compatibility_date = "2026-12-04"
 
-# Per-visitor counters for the request form (/api/lead). Hashed addresses only, each key expires on its own.
-[[kv_namespaces]]
-binding = "LIMITS"
-id = "57de4cb48d7d4faba0cfe1f03ae9b2d1"
+# Per-visitor and per-day counters for the request form (/api/lead): one atomic statement per counter.
+# Hashed addresses only; expired rows are deleted by the function. Schema: migrations/ (npm run migrate).
+[[d1_databases]]
+binding = "LIMITS_DB"
+database_name = "topbarz-limits"
+database_id = "39c619f8-f710-426e-b661-16300c5506a4"
+migrations_dir = "migrations"
+
+# Secrets (never in this file or the repo): LEAD_ENDPOINT (the Apps Script address) and LEAD_TOKEN (shared token).
+# Set with: wrangler pages secret put <NAME> --project-name topbarz-site (production and preview).

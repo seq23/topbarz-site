@@ -3,13 +3,14 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 const PORT = 8799;
 const BASE = `http://127.0.0.1:${PORT}`;
+const TOKEN = "TEST-route-token";
 let scriptMode = "ok";
 const received = [];
 let stub, dev, state;
@@ -32,8 +33,11 @@ before(async () => {
   });
   await new Promise((r) => stub.listen(0, "127.0.0.1", r));
   state = mkdtempSync(path.join(tmpdir(), "tbs-route-"));
+  // The real counter database: the repo's own migration is applied to the local D1 that wrangler pages dev uses.
+  const mig = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "topbarz-limits", "--local", "--persist-to", state], { stdio: "pipe", input: "y\n" });
+  if (mig.status !== 0) throw new Error("local D1 migration failed: " + String(mig.stderr).slice(-400));
   dev = spawn("npx", ["wrangler", "pages", "dev", "public", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", state,
-    "--binding", `LEAD_ENDPOINT=http://127.0.0.1:${stub.address().port}/exec`], { stdio: "ignore" });
+    "--binding", `LEAD_ENDPOINT=http://127.0.0.1:${stub.address().port}/exec`, "--binding", `LEAD_TOKEN=${TOKEN}`], { stdio: "ignore" });
   for (let i = 0; i < 120; i++) {
     try { if ((await fetch(`${BASE}/robots.txt`)).ok) return; } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 1000));
@@ -48,6 +52,7 @@ test("real route: a good request is forwarded to the script and answered ok only
   assert.deepEqual(await res.json(), { ok: true });
   assert.equal(received.length, 1);
   assert.equal(JSON.parse(received[0]).name, "TEST Person");
+  assert.equal(JSON.parse(received[0]).token, TOKEN, "the script gets the shared token");
 });
 
 test("real route: the script failing or answering with an HTML page is a 502, not ok", async () => {
@@ -81,4 +86,12 @@ test("real route: the sixth request from one visitor in an hour is 429 with the 
   const sixth = await post(good, ip);
   assert.equal(sixth.status, 429);
   assert.equal(sixth.headers.get("retry-after"), "3600");
+});
+
+test("real route: 10 parallel posts from one visitor against the real D1 give exactly 5 ok and 5 429", async () => {
+  const before = received.length;
+  const res = await Promise.all(Array.from({ length: 10 }, () => post(good, "203.0.113.70")));
+  const codes = res.map((r) => r.status).sort();
+  assert.deepEqual(codes, [200, 200, 200, 200, 200, 429, 429, 429, 429, 429]);
+  assert.equal(received.length - before, 5);
 });
