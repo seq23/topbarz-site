@@ -134,7 +134,7 @@ test("rate limit: the day counter lets exactly the cap through across many visit
 });
 
 test("atomic: 10 parallel takes against the limit of 5 give exactly 5 ok", async () => {
-  const s = store();
+  const s = store({ delayMs: 5 });
   const results = await Promise.all(Array.from({ length: 10 }, () => takeSlot(s.env, "203.0.113.7", NOW)));
   assert.equal(results.filter((r) => r === "ok").length, LIMIT_PER_VISITOR_HOUR);
   assert.equal(results.filter((r) => r === "limited").length, 10 - LIMIT_PER_VISITOR_HOUR);
@@ -142,7 +142,7 @@ test("atomic: 10 parallel takes against the limit of 5 give exactly 5 ok", async
 });
 
 test("atomic: parallel requests from the same visitor forward exactly 5 times", async () => {
-  const s = store();
+  const s = store({ delayMs: 5 });
   const f = script('{"ok":true}');
   const res = await Promise.all(Array.from({ length: 10 }, () => run(post(good), s.env, f)));
   assert.equal(res.filter((r) => r.status === 200).length, LIMIT_PER_VISITOR_HOUR);

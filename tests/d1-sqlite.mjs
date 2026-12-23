@@ -13,14 +13,16 @@ export function applyMigrations(sqlite) {
 }
 
 // fail: "all" makes every call throw; "shape" answers with something that is not a D1 result.
-export function fakeD1({ fail = null } = {}) {
+export function fakeD1({ fail = null, delayMs = 0 } = {}) {
+  // delayMs: wait on a timer before each statement, so parallel callers (whose key hashing finishes at different times) all reach the database together.
+  const pause = () => (delayMs ? new Promise((r) => setTimeout(r, delayMs)) : Promise.resolve());
   const sqlite = new DatabaseSync(":memory:");
   applyMigrations(sqlite);
   const stmt = (sql, args = []) => ({
     sql, args,
     bind: (...a) => stmt(sql, a),
     async all() {
-      await Promise.resolve();
+      await pause();
       if (fail === "all") throw new Error("d1 down");
       if (fail === "shape") return { nonsense: true };
       return { results: sqlite.prepare(sql).all(...args), success: true };
@@ -32,7 +34,7 @@ export function fakeD1({ fail = null } = {}) {
     sqlite,
     prepare: (sql) => stmt(sql),
     async batch(list) {
-      await Promise.resolve();
+      await pause();
       if (fail === "all") throw new Error("d1 down");
       if (fail === "shape") return "nonsense";
       const out = [];
