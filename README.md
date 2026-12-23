@@ -7,4 +7,11 @@ Top Barz's main site, served by the Cloudflare Pages project `topbarz-site` at t
 - `npm run check`: the site names no dead mailbox and every file it loads exists.
 - `npm run deploy`: runs the check, then deploys `public/` to production.
 
-DNS for both domains is on Cloudflare (account SL Taylor). The form posts to a Google Apps Script.
+DNS for both domains is on Cloudflare (account SL Taylor). 
+## The request form
+
+The page posts to its own `/api/lead` (`functions/api/lead.js`, logic in `functions/_lib/lead.js`). The function checks every field again, refuses other websites' posts, counts per visitor (hashed address, 5 an hour) and per day (150) in the `LIMITS` KV namespace, drops bots that fill the hidden `tb_hp` field, then forwards to the Google Apps Script that files the request. The page shows "You are in." only when the script's reply says the request was filed; anything else shows the email fallback. If the counter store cannot be read the function refuses (503) rather than let a request through.
+
+- `npm run test:unit`: the function's behaviour with fakes. `npm run test:route`: the real route under `wrangler pages dev` with a stand-in script.
+- `npm run deploy` runs the check and unit tests, uploads, then `npm run live-check` against https://topbarz.com: unknown paths must answer 404 on every sample, robots.txt and sitemap.xml must be real files, and `/api/lead` must be deployed. A fresh deploy takes a few seconds to reach every edge, so the check needs two clean rounds in a row.
+- `wrangler.toml` is the source of truth for the Pages project's bindings (the project had none set in the dashboard).

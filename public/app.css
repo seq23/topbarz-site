@@ -2,5 +2,7 @@ input,select,button{font-family:TBBody,sans-serif}.tb-hero h1,.tb-scene h2,.tb-o
 
 :focus-visible{outline:3px solid #0b0b0b;outline-offset:2px;box-shadow:0 0 0 6px #fff}
 .tb-foot a{color:inherit;text-decoration:underline}
+@media (pointer:coarse),(max-width:900px){.tb-foot a{display:inline-flex;align-items:center;align-self:flex-start;min-height:44px}}
 .tb-done a{color:inherit;text-decoration:underline}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}.tb-hero-bg,.tb-scene-bg{transform:none!important}}
+.tb-hp{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}

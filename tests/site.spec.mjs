@@ -1,13 +1,14 @@
 import { test, expect } from "@playwright/test";
 
-// The Google Apps Script address the form posts to. Every test intercepts it: no real submission is ever made.
-const SCRIPT = "https://script.google.com/**";
-
-function trap(page, { fail = false } = {}) {
+// The form posts to the site's own /api/lead. Every journey intercepts it: no real submission is ever made.
+// reply: what the server says. "ok" = confirmed delivery; or { status, body } for a refusal; "abort" = the network is down.
+function trap(page, { reply = "ok" } = {}) {
   const posts = [];
-  page.route(SCRIPT, (route) => {
+  page.route("**/api/lead", (route) => {
     posts.push(route.request().postData());
-    return fail ? route.abort() : route.fulfill({ status: 200, contentType: "text/plain", body: "ok" });
+    if (reply === "abort") return route.abort();
+    if (reply === "ok") return route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' });
+    return route.fulfill({ status: reply.status, contentType: "application/json", body: JSON.stringify(reply.body) });
   });
   return posts;
 }
@@ -186,7 +187,7 @@ test.describe("reserve form (the network is intercepted, nothing is sent)", () =
   });
 
   test("a network failure shows the email fallback and never the thank-you", async ({ page }) => {
-    trap(page, { fail: true });
+    trap(page, { reply: "abort" });
     await page.goto("/");
     await toStep3(page);
     await reserve(page).getByLabel("Your name (required)").fill("TEST Person");
@@ -194,6 +195,69 @@ test.describe("reserve form (the network is intercepted, nothing is sent)", () =
     await page.getByRole("button", { name: "Request the booth" }).click();
     await expect(reserve(page).getByRole("alert")).toContainText("info@topbarz.com");
     await expect(reserve(page).getByText("You are in.")).toHaveCount(0);
+  });
+
+  async function fillAndSend(page) {
+    await page.goto("/");
+    await toStep3(page);
+    await reserve(page).getByLabel("Your name (required)").fill("TEST Person");
+    await reserve(page).getByLabel("Email (required)").fill("test@example.com");
+    await page.getByRole("button", { name: "Request the booth" }).click();
+  }
+
+  test("the server not confirming delivery (502) shows the email fallback, keeps the answers, never the thank-you", async ({ page }) => {
+    trap(page, { reply: { status: 502, body: { ok: false, error: "not_delivered" } } });
+    await fillAndSend(page);
+    await expect(reserve(page).getByRole("alert")).toContainText("info@topbarz.com");
+    await expect(reserve(page).getByRole("alert")).toContainText("could not send");
+    await expect(reserve(page).getByText("You are in.")).toHaveCount(0);
+    await expect(reserve(page).getByLabel("Your name (required)")).toHaveValue("TEST Person");
+  });
+
+  test("a 200 that does not say ok, and an HTML error page, are not treated as sent", async ({ page }) => {
+    trap(page, { reply: { status: 200, body: { ok: false } } });
+    await fillAndSend(page);
+    await expect(reserve(page).getByRole("alert")).toContainText("info@topbarz.com");
+    await expect(reserve(page).getByText("You are in.")).toHaveCount(0);
+  });
+
+  test("a rate-limit refusal tells the visitor to wait or email, and is not a thank-you", async ({ page }) => {
+    trap(page, { reply: { status: 429, body: { ok: false, error: "rate_limited" } } });
+    await fillAndSend(page);
+    await expect(reserve(page).getByRole("alert")).toContainText("a few requests already");
+    await expect(reserve(page).getByRole("alert")).toContainText("info@topbarz.com");
+    await expect(reserve(page).getByText("You are in.")).toHaveCount(0);
+  });
+
+  test("a server-side field refusal shows the server's sentence", async ({ page }) => {
+    trap(page, { reply: { status: 400, body: { ok: false, error: "invalid", message: "That date is not valid. Pick it from the calendar." } } });
+    await fillAndSend(page);
+    await expect(reserve(page).getByRole("alert")).toContainText("That date is not valid");
+    await expect(reserve(page).getByText("You are in.")).toHaveCount(0);
+  });
+
+  test("the hidden trap field is not visible, not reachable by keyboard, and travels empty with a real visitor's request", async ({ page }) => {
+    const posts = trap(page);
+    await page.goto("/");
+    await toStep3(page);
+    const hp = page.locator("#tb-hp");
+    expect(await hp.evaluate((el) => el.tabIndex)).toBe(-1);
+    expect(await hp.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await reserve(page).getByLabel("Your name (required)").fill("TEST Person");
+    await reserve(page).getByLabel("Email (required)").fill("test@example.com");
+    await page.getByRole("button", { name: "Request the booth" }).click();
+    await expect(reserve(page).getByText("You are in.")).toBeVisible();
+    expect(JSON.parse(posts[0]).tb_hp).toBe("");
+  });
+
+  test("the page no longer talks to the Google script directly", async ({ page }) => {
+    const hosts = new Set();
+    page.on("request", (r) => hosts.add(new URL(r.url()).hostname));
+    trap(page);
+    await fillAndSend(page);
+    await expect(reserve(page).getByText("You are in.")).toBeVisible();
+    expect([...hosts].some((h) => h.includes("google"))).toBe(false);
   });
 
   test("a submit-time date error sends the visitor back to step 1 and posts nothing", async ({ page }) => {

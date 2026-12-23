@@ -3,6 +3,8 @@ import { defineConfig, devices } from "@playwright/test";
 // Serves public/ with wrangler pages dev, which applies _headers and 404.html the way Cloudflare Pages does.
 export default defineConfig({
   testDir: "tests",
+  testMatch: "**/*.spec.mjs",
+  testIgnore: ["walk.spec.mjs", "walk-faults.spec.mjs"], // the scroll walk and its fault proofs have their own config (playwright.walk.config.mjs)
   timeout: 60000,
   retries: 0,
   reporter: [["list"]],

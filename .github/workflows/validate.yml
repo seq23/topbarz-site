@@ -20,6 +20,20 @@ jobs:
           node-version: '24'
       - run: npm run check
 
+  form-function:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:unit
+      - run: npm run test:route
+
   journeys:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -39,3 +53,26 @@ jobs:
           name: playwright-report
           path: test-results/
           if-no-files-found: ignore
+
+  scroll-walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:walk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: filmstrip
+          path: |
+            filmstrip/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,8 @@
+name = "topbarz-site"
+pages_build_output_dir = "public"
+compatibility_date = "2026-12-04"
+
+# Per-visitor counters for the request form (/api/lead). Hashed addresses only, each key expires on its own.
+[[kv_namespaces]]
+binding = "LIMITS"
+id = "57de4cb48d7d4faba0cfe1f03ae9b2d1"
