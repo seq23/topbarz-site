@@ -21,7 +21,7 @@ for (const [engine, base] of Object.entries(engines)) {
 
 export default defineConfig({
   testDir: "tests",
-  testMatch: "walk.spec.mjs",
+  testMatch: ["walk.spec.mjs", "walk-faults.spec.mjs"],
   timeout: 120000,
   retries: 0,
   reporter: [["list"]],

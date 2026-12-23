@@ -4,7 +4,7 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "tests",
   testMatch: "**/*.spec.mjs",
-  testIgnore: "walk.spec.mjs", // the scroll walk has its own config (playwright.walk.config.mjs)
+  testIgnore: ["walk.spec.mjs", "walk-faults.spec.mjs"], // the scroll walk and its fault proofs have their own config (playwright.walk.config.mjs)
   timeout: 60000,
   retries: 0,
   reporter: [["list"]],
