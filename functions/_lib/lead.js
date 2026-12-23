@@ -3,8 +3,6 @@
 // Every doubt ends as a refusal or "not delivered", never as success.
 
 export const FALLBACK_EMAIL = "info@topbarz.com";
-export const DEFAULT_ENDPOINT =
-  "https://script.google.com/macros/s/AKfycbxCa__5P6IWJ-96vGwJOl5JkNQy1t2Vefo9H6EQbGThSXpQ0pkvajGTX3235usWLjJ6/exec";
 export const LIMIT_PER_VISITOR_HOUR = 5;
 export const LIMIT_ALL_VISITORS_DAY = 150;
 export const MAX_BODY_BYTES = 16 * 1024;
@@ -81,24 +79,43 @@ async function sha256(s) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// Returns "ok", "limited", or "unknown" (the counter store could not be read or written: refuse, never let it through).
+// One statement per counter, so two requests at the same instant cannot both read the old count: the row is created at 1,
+// or raised by 1 only while it is under the limit (an expired row restarts at 1). A row at its limit is left untouched
+// (no write at all), so a bot hammering the form cannot use up the database's write quota. No row back = "limited".
+const TAKE = `INSERT INTO limit_counts (key, count, expires_at) VALUES (?1, 1, ?2)
+  ON CONFLICT(key) DO UPDATE SET
+    count = CASE WHEN expires_at <= ?3 THEN 1 ELSE count + 1 END,
+    expires_at = CASE WHEN expires_at <= ?3 THEN ?2 ELSE expires_at END
+  WHERE expires_at <= ?3 OR count < ?4
+  RETURNING count`;
+const CLEAN = "DELETE FROM limit_counts WHERE expires_at <= ?1";
+
+// Returns "taken", "limited" or "unknown": anything but a clean answer from the database is "unknown".
+function readTake(res, limit) {
+  if (!res || !Array.isArray(res.results)) return "unknown";
+  if (res.results.length === 0) return "limited";
+  const count = res.results[0]?.count;
+  return res.results.length === 1 && Number.isInteger(count) && count >= 1 && count <= limit ? "taken" : "unknown";
+}
+
+// Returns "ok", "limited", or "unknown" (the counter database is missing, unreadable or answered oddly: refuse, never let it through).
 export async function takeSlot(env, ip, now = new Date()) {
-  const kv = env.LIMITS;
-  if (!kv) return "unknown";
+  const db = env.LIMITS_DB;
+  if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") return "unknown";
   try {
+    const nowSec = Math.floor(now.getTime() / 1000);
     const hour = now.toISOString().slice(0, 13);
     const day = now.toISOString().slice(0, 10);
     const visitorKey = `v:${hour}:${(await sha256(ip || "unknown")).slice(0, 32)}`;
-    const dayKey = `d:${day}`;
-    const [v, d] = await Promise.all([kv.get(visitorKey), kv.get(dayKey)]);
-    const visitorCount = Number(v || 0), dayCount = Number(d || 0);
-    if (!Number.isFinite(visitorCount) || !Number.isFinite(dayCount)) return "unknown";
-    if (visitorCount >= LIMIT_PER_VISITOR_HOUR || dayCount >= LIMIT_ALL_VISITORS_DAY) return "limited";
-    await Promise.all([
-      kv.put(visitorKey, String(visitorCount + 1), { expirationTtl: 3700 }),
-      kv.put(dayKey, String(dayCount + 1), { expirationTtl: 90000 }),
+    // Expired rows are removed in the same transaction as the visitor's count.
+    const [, visitor] = await db.batch([
+      db.prepare(CLEAN).bind(nowSec),
+      db.prepare(TAKE).bind(visitorKey, nowSec + 3700, nowSec, LIMIT_PER_VISITOR_HOUR),
     ]);
-    return "ok";
+    const v = readTake(visitor, LIMIT_PER_VISITOR_HOUR);
+    if (v !== "taken") return v;
+    const d = readTake(await db.prepare(TAKE).bind(`d:${day}`, nowSec + 90000, nowSec, LIMIT_ALL_VISITORS_DAY).all(), LIMIT_ALL_VISITORS_DAY);
+    return d === "taken" ? "ok" : d;
   } catch {
     return "unknown";
   }
@@ -120,12 +137,27 @@ export function readScriptReply(status, body) {
   return ["ok", "success", "done", "saved", "received", "submitted"].includes(t.toLowerCase().replace(/[^a-z]/g, ""));
 }
 
+// The script's address and the shared token are Pages secrets (never in this public repo). Returns null unless both are
+// set and the address is a real web address (https, or http on this machine for tests).
+export function leadConfig(env) {
+  const endpoint = typeof env?.LEAD_ENDPOINT === "string" ? env.LEAD_ENDPOINT.trim() : "";
+  const token = typeof env?.LEAD_TOKEN === "string" ? env.LEAD_TOKEN.trim() : "";
+  if (!endpoint || !token) return null;
+  let url;
+  try { url = new URL(endpoint); } catch { return null; }
+  const local = url.hostname === "127.0.0.1" || url.hostname === "localhost";
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) return null;
+  return { endpoint, token };
+}
+
 export async function forwardLead(env, lead, fetchImpl = fetch) {
+  const config = leadConfig(env);
+  if (!config) return false;
   try {
-    const res = await fetchImpl(env.LEAD_ENDPOINT || DEFAULT_ENDPOINT, {
+    const res = await fetchImpl(config.endpoint, {
       method: "POST",
       headers: { "content-type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(lead),
+      body: JSON.stringify({ ...lead, token: config.token }),
       redirect: "follow",
       signal: AbortSignal.timeout(FORWARD_TIMEOUT_MS),
     });
@@ -152,6 +184,12 @@ export async function handleLead(request, env, { fetchImpl = fetch, now = new Da
 
   const checked = validateLead(raw, now);
   if (!checked.ok) return reply(400, { ok: false, error: "invalid", message: checked.message, field: checked.field });
+
+  // Not set up (a missing or unusable secret) is named and refused before a slot is used, never answered as a success.
+  if (!leadConfig(env)) {
+    console.error("lead: not_configured (LEAD_ENDPOINT or LEAD_TOKEN missing or invalid)");
+    return reply(503, { ok: false, error: "not_configured" });
+  }
 
   const slot = await takeSlot(env, request.headers.get("cf-connecting-ip"), now);
   if (slot === "limited") return reply(429, { ok: false, error: "rate_limited" }, { "retry-after": "3600" });
