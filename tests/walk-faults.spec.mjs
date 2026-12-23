@@ -99,3 +99,14 @@ test("SCROLL_JUMP: layout shift above the limit is caught (engines that report i
   await serve(page, page_(head, "<div id='top' style='height:0'></div>" + sections()));
   expect((await scrollWalk(page, testInfo, "fault-cls")).join("\n")).toMatch(/layout shift during the scroll/);
 });
+
+test("WALK_ERROR: the allowed 404 does not hide a different 404 on the same page", async ({ page }) => {
+  const watch = watchErrors(page, { expect404: "/" });
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    return route.fulfill({ status: path === "/" || path === "/missing.json" ? 404 : 200, contentType: "text/html", body: page_("", "<script>fetch('/missing.json')</script>") });
+  });
+  await page.goto(`${ORIGIN}/`);
+  await page.waitForTimeout(300);
+  await expect(watch.finish("fixture")).rejects.toThrow(/missing\.json/);
+});
