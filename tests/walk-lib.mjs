@@ -66,14 +66,14 @@ function probe() {
   };
 }
 
-async function settleLoad(page) {
+export async function settleLoad(page) {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForLoadState("networkidle");
 }
 
 // Wait until the page has stopped moving (smooth scrolling, momentum): four equal reads in a row, 80 ms apart.
 // WebKit animates a wheel step, and starts late, so a single equal pair is not "still".
-async function stillAt(page) {
+export async function stillAt(page) {
   let last = -1, same = 0;
   for (let i = 0; i < 60; i++) {
     const y = await page.evaluate(() => Math.round(window.scrollY));
@@ -193,7 +193,12 @@ export function watchErrors(page, { expect404 } = {}) {
   const add = (kind, text) => !allowed(text) && found.push(`${kind}: ${text}`);
   const origin = () => new URL(page.url() === "about:blank" ? "http://x" : page.url()).origin;
   page.on("pageerror", (e) => add("pageerror", String(e)));
-  page.on("console", (m) => ["error", "warning"].includes(m.type()) && add("console." + m.type(), `${m.text()} (${m.location().url})`));
+  page.on("console", (m) => {
+    if (!["error", "warning"].includes(m.type())) return;
+    // The browser logs "Failed to load resource ... 404" for the not-found page this test asks for on purpose: that one line only.
+    const own = expect404 && new URL(m.location().url || "http://x").pathname === expect404 && /Failed to load resource.*\b404\b/.test(m.text());
+    if (!own) add("console." + m.type(), `${m.text()} (${m.location().url})`);
+  });
   page.on("requestfailed", (r) => add("requestfailed", `${r.url()} ${r.failure()?.errorText}`));
   page.on("response", (r) => {
     const u = new URL(r.url());

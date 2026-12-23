@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { scrollWalk, watchErrors, installObservers, FILM } from "./walk-lib.mjs";
+import { scrollWalk, watchErrors, installObservers, stillAt, FILM } from "./walk-lib.mjs";
 
 // The scroll walk (walk-scroll-standard, 23 Dec 2026), run by playwright.walk.config.mjs:
 // a real visitor arrives, scrolls the whole page like a person (wheel steps of 70% of the screen, 250 ms pause),
