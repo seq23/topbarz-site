@@ -10,5 +10,5 @@ database_name = "topbarz-limits"
 database_id = "39c619f8-f710-426e-b661-16300c5506a4"
 migrations_dir = "migrations"
 
-# Secrets (never in this file or the repo): LEAD_ENDPOINT (the Apps Script address) and LEAD_TOKEN (shared token).
+# Secrets (never in this file or the repo): LEAD_ENDPOINT (the lead script address, see docs/lead-intake-script.md) and LEAD_TOKEN (still required; the script ignores it).
 # Set with: wrangler pages secret put <NAME> --project-name topbarz-site (production and preview).
