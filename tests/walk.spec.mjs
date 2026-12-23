@@ -181,10 +181,36 @@ async function scrollWalk(page, testInfo, name) {
   return problems;
 }
 
+
+// WALK_ERROR: zero tolerance (her words 23 Dec 2026: "EVERYTHING WORKS AS INTENDED AND HAS NO BUGS NOR ERRORS").
+// A console error, an uncaught page error, a failed request, a same-site 4xx/5xx or a broken image fails the walk.
+// ALLOWED names a third-party message and why; it is empty because this site loads nothing from a third party.
+const ALLOWED = [];
+function watchErrors(page, { expect404 } = {}) {
+  const found = [];
+  const allowed = (text) => ALLOWED.some((a) => text.includes(a.match));
+  const add = (kind, text) => !allowed(text) && found.push(`${kind}: ${text}`);
+  const origin = () => new URL(page.url() === "about:blank" ? "http://x" : page.url()).origin;
+  page.on("pageerror", (e) => add("pageerror", String(e)));
+  page.on("console", (m) => ["error", "warning"].includes(m.type()) && add("console." + m.type(), `${m.text()} (${m.location().url})`));
+  page.on("requestfailed", (r) => add("requestfailed", `${r.url()} ${r.failure()?.errorText}`));
+  page.on("response", (r) => {
+    const u = new URL(r.url());
+    if (r.status() < 400) return;
+    if (expect404 && u.pathname === expect404 && r.status() === 404) return; // the page this test asks for on purpose
+    if (u.origin === origin() || u.hostname === "topbarz.com") add("http " + r.status(), r.url());
+  });
+  return {
+    async finish(step) {
+      const broken = await page.evaluate(() => [...document.images].filter((i) => !(i.complete && i.naturalWidth > 0)).map((i) => i.currentSrc || i.src));
+      for (const b of broken) add("broken image", b);
+      expect(found, `WALK_ERROR on ${step}:\n` + found.join("\n")).toEqual([]);
+    },
+  };
+}
+
 test("home: scroll top to bottom like a person, then every visible path", async ({ page }, testInfo) => {
-  const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e)));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  const watch = watchErrors(page);
   const posts = [];
   if (!(REAL && REAL_PROJECTS.has(testInfo.project.name))) {
     await page.route("**/api/lead", (route) => {
@@ -243,10 +269,11 @@ test("home: scroll top to bottom like a person, then every visible path", async 
     expect(posts).toHaveLength(1);
     expect(JSON.parse(posts[0]).name).toBe(who);
   }
-  expect(errors, "console errors during the walk").toEqual([]);
+  await watch.finish("home");
 });
 
 test("a page that does not exist: scroll it, and the way home works", async ({ page }, testInfo) => {
+  const watch = watchErrors(page, { expect404: "/nope-404-check" });
   const res = await page.goto("/nope-404-check");
   expect(res.status()).toBe(404);
   const problems = await scrollWalk(page, testInfo, "notfound");
@@ -254,4 +281,5 @@ test("a page that does not exist: scroll it, and the way home works", async ({ p
   await page.getByRole("link", { name: "Jump in the booth" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator("h1")).toHaveText("Jump in the booth");
+  await watch.finish("not-found");
 });
