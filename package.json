@@ -5,6 +5,7 @@
   "scripts": {
     "check": "node scripts/check.mjs",
     "test": "playwright test",
+    "test:walk": "playwright test -c playwright.walk.config.mjs",
     "test:unit": "node --test tests/lead.test.mjs tests/live-check.test.mjs",
     "test:route": "node --test tests/lead-route.test.mjs",
     "live-check": "node scripts/live-check.mjs https://topbarz.com",
