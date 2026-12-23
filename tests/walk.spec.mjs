@@ -77,26 +77,33 @@ async function settleLoad(page) {
   await page.waitForLoadState("networkidle");
 }
 
-// Wait until the page has stopped moving (smooth scrolling, momentum).
+// Wait until the page has stopped moving (smooth scrolling, momentum): four equal reads in a row, 80 ms apart.
+// WebKit animates a wheel step, and starts late, so a single equal pair is not "still".
 async function stillAt(page) {
-  let last = -1;
-  for (let i = 0; i < 25; i++) {
+  let last = -1, same = 0;
+  for (let i = 0; i < 60; i++) {
     const y = await page.evaluate(() => Math.round(window.scrollY));
-    if (y === last) return y;
+    same = y === last ? same + 1 : 0;
+    if (same >= 4) return y;
     last = y;
-    await page.waitForTimeout(60);
+    await page.waitForTimeout(80);
   }
   return last;
 }
 
 async function wheelBy(page, dy) {
-  const before = await page.evaluate(() => window.scrollY);
-  await page.mouse.move(40, 40);
-  await page.mouse.wheel(0, dy);
+  const before = await page.evaluate(() => Math.round(window.scrollY));
+  let wheelWorked = true;
+  try {
+    await page.mouse.move(40, 40);
+    await page.mouse.wheel(0, dy);
+  } catch (e) {
+    wheelWorked = false; // mobile WebKit has no synthetic wheel: "Mouse wheel is not supported in mobile WebKit"
+  }
   await page.waitForTimeout(250);
   const moved = await stillAt(page);
-  if (Math.round(before) !== moved) return "wheel";
-  // The engine ignored the synthetic wheel (some mobile emulations): nudge the page directly, and say so.
+  if (wheelWorked && before !== moved) return "wheel";
+  // The engine has no wheel or ignored it: nudge the page directly, and say so in the report.
   await page.evaluate((d) => window.scrollBy({ top: d, behavior: "instant" }), dy);
   await page.waitForTimeout(250);
   await stillAt(page);
