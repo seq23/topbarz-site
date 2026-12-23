@@ -50,6 +50,8 @@ test("readScriptReply: only a clear yes counts", () => {
   assert.equal(readScriptReply(200, '{"status":"error"}'), false);
   assert.equal(readScriptReply(302, "ok"), false);
   assert.equal(readScriptReply(200, "<html>ok</html>"), false);
+  assert.equal(readScriptReply(200, "<!-- -->ok"), false); // markup that reduces to the word ok is still markup
+  assert.equal(readScriptReply(200, "<>ok"), false);
 });
 
 test("bad fields are refused server-side and nothing is forwarded", async () => {
