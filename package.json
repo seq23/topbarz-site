@@ -4,8 +4,11 @@
   "description": "Top Barz main site (topbarz.com and topbarz.xyz), Cloudflare Pages project topbarz-site. Built bundle only: the original React source was not kept.",
   "scripts": {
     "check": "node scripts/check.mjs",
-    "deploy": "npm run check && wrangler pages deploy public --project-name topbarz-site --branch main --commit-dirty=true",
-    "test": "playwright test"
+    "test": "playwright test",
+    "test:unit": "node --test tests/lead.test.mjs tests/live-check.test.mjs",
+    "test:route": "node --test tests/lead-route.test.mjs",
+    "live-check": "node scripts/live-check.mjs https://topbarz.com",
+    "deploy": "npm run check && npm run test:unit && wrangler pages deploy public --project-name topbarz-site --branch main --commit-dirty=true && npm run live-check"
   },
   "devDependencies": {
     "wrangler": "^4.0.0",
