@@ -1,5 +1,5 @@
 // Top Barz booth requests: receives the JSON that topbarz.com/api/lead forwards and files one row per request.
-// Runs as info@westpeek.ventures, bound to the sheet "Top Barz booth requests". The web-app address is the secret.
+// Runs as the West Peek Ventures info account, bound to the sheet "Top Barz booth requests". The web-app address is the secret.
 var FIELDS = [
   'name', 'email', 'phone', 'event_type', 'start_date', 'end_date', 'start_time', 'end_time',
   'address', 'length', 'booth_mode', 'top_sign_text', 'vinyl_color', 'logo_uploaded',
